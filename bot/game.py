@@ -232,7 +232,7 @@ class UndercoverGame:
             },
             'mr_white_state': {
                 'guess_attempted':self.mr_white_guess_attempted,
-                'guessed_correctly': self.is_mr_white_guessed
+                'guessed_correctly': self.is_mr_white_guessed,
                 'waiting_for_guess': self.waiting_for_mr_white_guess
             }
 
