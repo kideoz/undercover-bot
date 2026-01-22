@@ -1,0 +1,208 @@
+# ============================================
+# Python специфичное
+# ============================================
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# ============================================
+# Virtual Environment
+# ============================================
+
+# Виртуальные окружения
+venv/
+env/
+ENV/
+.env/
+.venv/
+
+# ============================================
+# Environment Variables
+# ============================================
+
+# Файлы с переменными окружения (НИКОГДА не коммитьте токены!)
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+.env.test
+
+# Telegram Bot Token (особо важно!)
+bot_token.txt
+token.txt
+config.ini
+secrets.ini
+
+# ============================================
+# IDE и редакторы кода
+# ============================================
+
+# VS Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# PyCharm
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Sublime Text
+*.sublime-workspace
+*.sublime-project
+
+# Vim
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Linux
+*~
+
+# ============================================
+# Логи и временные файлы
+# ============================================
+
+# Логи бота
+logs/
+*.log
+logfile.log
+
+# Логи Telegram библиотеки
+telegram.log
+
+# Сессии и временные файлы
+*.session
+*.session-*
+*.cache
+
+# ============================================
+# Базы данных и локальное хранилище
+# ============================================
+
+# SQLite базы данных
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# JSON файлы с данными (если используете)
+data.json
+users.json
+game_data.json
+
+# Pickle файлы
+*.pkl
+*.pickle
+
+# ============================================
+# Файлы слов (можете не коммитить, если хотите
+# чтобы каждый разворот использовал свои слова)
+# ============================================
+
+# words/custom_words.txt  # раскомментируйте если хотите скрыть
+# words/user_words.txt    # раскомментируйте если хотите скрыть
+
+# ============================================
+# Docker и контейнеризация
+# ============================================
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# ============================================
+# Системные файлы
+# ============================================
+
+# Файлы операционной системы
+*.tmp
+*.temp
+*.bak
+*.backup
+*.old
+*.orig
+*.rej
+
+# ============================================
+# Архивы
+# ============================================
+
+# Сжатые архивы
+*.zip
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+
+# ============================================
+# Документация
+# ============================================
+
+# Сгенерированная документация
+docs/_build/
