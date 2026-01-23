@@ -2,6 +2,7 @@ import os
 import logging
 import asyncio
 import threading
+import queue
 from flask import Flask, request, jsonify
 
 # Настройка логирования
@@ -28,14 +29,14 @@ if not BOT_TOKEN:
 
 logger.info(f"BOT_TOKEN loaded: {BOT_TOKEN[:10]}...")
 
-# Глобальная переменная для event loop
-loop = None
+# Очередь для обновлений
+update_queue = queue.Queue()
 application = None
 
 
 def init_telegram_app():
     """Инициализация Telegram Application в фоновом потоке"""
-    global application, loop
+    global application
 
     try:
         from telegram.ext import Application as TelegramApplication
@@ -48,7 +49,7 @@ def init_telegram_app():
             handle_mrwhite_guess
         )
 
-        # Создаем новый event loop
+        # Создаем новый event loop для этого потока
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
 
@@ -80,7 +81,29 @@ def init_telegram_app():
         # Инициализируем
         loop.run_until_complete(application.initialize())
 
-        logger.info("Telegram Application инициализирован")
+        # Запускаем обработку очереди обновлений
+        def process_updates():
+            while True:
+                try:
+                    update_data = update_queue.get(timeout=1)
+
+                    # Создаем объект Update
+                    from telegram import Update
+                    update = Update.de_json(update_data, application.bot)
+
+                    # Обрабатываем обновление
+                    loop.run_until_complete(application.process_update(update))
+
+                except queue.Empty:
+                    continue
+                except Exception as e:
+                    logger.error(f"Ошибка обработки обновления: {e}", exc_info=True)
+
+        # Запускаем обработчик обновлений в отдельном потоке
+        update_thread = threading.Thread(target=process_updates, daemon=True)
+        update_thread.start()
+
+        logger.info("Telegram Application инициализирован и готов к обработке обновлений")
 
     except Exception as e:
         logger.error(f"Ошибка инициализации Telegram Application: {e}", exc_info=True)
@@ -110,41 +133,38 @@ def health_check():
     return jsonify({
         "status": "healthy" if application else "initializing",
         "bot_token_set": BOT_TOKEN != 'NOT_SET',
-        "telegram_app_ready": application is not None
+        "telegram_app_ready": application is not None,
+        "update_queue_size": update_queue.qsize()
     })
 
 
 @app.route('/set_webhook', methods=['GET'])
 def set_webhook():
-    """Установка вебхука с Telegram API - ИСПРАВЛЕННАЯ ВЕРСИЯ"""
+    """Установка вебхука с Telegram API"""
     try:
-        from telegram import Bot
+        import requests
 
-        logger.info(f"Setting webhook with token: {BOT_TOKEN[:10]}...")
-
-        bot = Bot(token=BOT_TOKEN)
         domain = request.host_url.rstrip('/')
         webhook_url = f"{domain}/webhook/{BOT_TOKEN}"
 
-        logger.info(f"Calling bot.set_webhook({webhook_url})")
+        logger.info(f"Setting webhook to: {webhook_url}")
 
-        # Асинхронная установка вебхука
-        async def set_webhook_async():
-            return await bot.set_webhook(webhook_url)
+        # Установка вебхука через Telegram API напрямую (синхронно)
+        telegram_api_url = f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook"
+        data = {"url": webhook_url}
 
-        # Запускаем в отдельном event loop
-        webhook_loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(webhook_loop)
-        result = webhook_loop.run_until_complete(set_webhook_async())
-        webhook_loop.close()
+        response = requests.post(telegram_api_url, json=data, timeout=10)
+        result = response.json()
 
-        logger.info(f"Telegram response: {result}")
+        logger.info(f"Telegram API response: {result}")
+
+        success = result.get("ok", False)
 
         return jsonify({
-            "success": True,
+            "success": success,
             "webhook_url": webhook_url,
-            "telegram_response": str(result),
-            "message": "Webhook установлен успешно!"
+            "telegram_response": result,
+            "message": "Webhook установлен успешно!" if success else "Ошибка установки вебхука"
         })
 
     except Exception as e:
@@ -163,25 +183,13 @@ def webhook(token):
         logger.warning(f"Invalid token received: {token}")
         return jsonify({"error": "Invalid token"}), 403
 
-    if application is None:
-        logger.warning("Telegram Application еще не инициализирован")
-        return 'ok'
-
     try:
         update_data = request.get_json()
-        logger.info(f"Webhook received: {update_data}")
+        logger.info(
+            f"Webhook received from user: {update_data.get('message', {}).get('from', {}).get('username', 'unknown')}")
 
-        # Обрабатываем обновление в отдельном потоке
-        def process_update():
-            try:
-                from telegram import Update
-                update = Update.de_json(update_data, application.bot)
-                loop.run_until_complete(application.process_update(update))
-            except Exception as e:
-                logger.error(f"Ошибка обработки обновления: {e}", exc_info=True)
-
-        thread = threading.Thread(target=process_update, daemon=True)
-        thread.start()
+        # Добавляем обновление в очередь
+        update_queue.put(update_data)
 
         return 'ok'
     except Exception as e:
