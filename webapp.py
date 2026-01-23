@@ -27,13 +27,19 @@ if not BOT_TOKEN:
 logger.info(f"BOT_TOKEN loaded: {BOT_TOKEN[:10]}...")
 
 # Импортируем оригинальные обработчики
-from bot.handlers import (
-    start_command, new_game_command, help_command, rules_command,
-    status_command, cancel_command, join_game_callback, start_game_callback,
-    start_voting_callback, auto_setup_callback, manual_setup_callback,
-    confirm_start_callback, elimination_callback, confirm_elimination_callback,
-    handle_mrwhite_guess, active_games
-)
+try:
+    from bot.handlers import (
+        start_command, new_game_command, help_command, rules_command,
+        status_command, cancel_command, join_game_callback, start_game_callback,
+        start_voting_callback, auto_setup_callback, manual_setup_callback,
+        confirm_start_callback, elimination_callback, confirm_elimination_callback,
+        handle_mrwhite_guess, active_games
+    )
+
+    logger.info("✅ Оригинальные обработчики импортированы")
+except Exception as e:
+    logger.error(f"❌ Ошибка импорта обработчиков: {e}")
+    active_games = {}
 
 # Telegram Application
 application = None
@@ -54,7 +60,7 @@ def init_telegram_app():
         # Создаем Application
         application = TelegramApplication.builder().token(BOT_TOKEN).build()
 
-        # Добавляем ВСЕ обработчики из оригинального проекта
+        # Добавляем ВСЕ обработчики
         application.add_handler(CommandHandler('start', start_command))
         application.add_handler(CommandHandler('help', help_command))
         application.add_handler(CommandHandler('newgame', new_game_command))
@@ -78,7 +84,7 @@ def init_telegram_app():
 
         # Инициализируем
         loop.run_until_complete(application.initialize())
-        logger.info("✅ Telegram Application инициализирован со всеми обработчиками")
+        logger.info("✅ Telegram Application инициализирован")
 
     except Exception as e:
         logger.error(f"❌ Ошибка инициализации: {e}", exc_info=True)
@@ -94,7 +100,8 @@ def index():
     return jsonify({
         "status": "online",
         "service": "Undercover Bot",
-        "active_games": len(active_games)
+        "active_games": len(active_games) if 'active_games' in globals() else 0,
+        "endpoints": ["/health", "/set_webhook", f"/webhook/{BOT_TOKEN}"]
     })
 
 
@@ -103,13 +110,49 @@ def health():
     return jsonify({
         "status": "healthy",
         "telegram_app_ready": application is not None,
-        "active_games": len(active_games)
+        "active_games": len(active_games) if 'active_games' in globals() else 0
     })
+
+
+@app.route('/set_webhook', methods=['GET'])
+def set_webhook():
+    """Установка вебхука через Telegram API"""
+    try:
+        import requests
+
+        # Получаем домен
+        domain = request.host_url.rstrip('/')
+        webhook_url = f"{domain}/webhook/{BOT_TOKEN}"
+
+        logger.info(f"Setting webhook to: {webhook_url}")
+
+        # Устанавливаем вебхук через Telegram API
+        telegram_api_url = f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook"
+        data = {"url": webhook_url}
+
+        response = requests.post(telegram_api_url, json=data, timeout=10)
+        result = response.json()
+
+        success = result.get("ok", False)
+
+        return jsonify({
+            "success": success,
+            "webhook_url": webhook_url,
+            "response": result,
+            "message": "Webhook установлен успешно!" if success else "Ошибка установки вебхука"
+        })
+
+    except Exception as e:
+        logger.error(f"Error setting webhook: {e}", exc_info=True)
+        return jsonify({
+            "success": False,
+            "error": str(e)
+        }), 500
 
 
 @app.route(f'/webhook/{BOT_TOKEN}', methods=['POST'])
 def webhook():
-    """Обработчик вебхуков с оригинальной логикой"""
+    """Обработчик вебхуков"""
     if not application:
         logger.warning("Application еще не инициализирован")
         return 'ok'
@@ -117,21 +160,28 @@ def webhook():
     try:
         update_data = request.get_json()
 
-        # Создаем объект Update
-        from telegram import Update
-        update = Update.de_json(update_data, application.bot)
-
         # Обрабатываем в отдельном потоке
         def process_update():
             try:
+                from telegram import Update
+
+                # Создаем отдельный event loop для обработки
                 loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(loop)
+
+                # Создаем объект Update
+                update = Update.de_json(update_data, application.bot)
+
+                # Обрабатываем обновление
                 loop.run_until_complete(application.process_update(update))
                 loop.close()
-            except Exception as e:
-                logger.error(f"Ошибка обработки: {e}")
 
-        threading.Thread(target=process_update, daemon=True).start()
+            except Exception as e:
+                logger.error(f"Ошибка обработки обновления: {e}")
+
+        # Запускаем обработку в фоне
+        thread = threading.Thread(target=process_update, daemon=True)
+        thread.start()
 
         return 'ok'
 
