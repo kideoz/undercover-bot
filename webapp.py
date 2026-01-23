@@ -50,26 +50,34 @@ def health_check():
 
 @app.route('/set_webhook', methods=['GET'])
 def set_webhook():
-    """Установка вебхука - УПРОЩЕННАЯ ВЕРСИЯ"""
+    """Установка вебхука с Telegram API"""
     try:
-        # Для начала просто проверим, что маршрут работает
+        from telegram import Bot
+
+        logger.info(f"Setting webhook with token: {BOT_TOKEN[:10]}...")
+
+        bot = Bot(token=BOT_TOKEN)
         domain = request.host_url.rstrip('/')
         webhook_url = f"{domain}/webhook/{BOT_TOKEN}"
 
-        logger.info(f"Setting webhook to: {webhook_url}")
+        # Синхронная установка вебхука
+        logger.info(f"Calling bot.set_webhook({webhook_url})")
+        success = bot.set_webhook(webhook_url)
+        logger.info(f"Telegram response: {success}")
 
         return jsonify({
             "success": True,
-            "message": "Webhook endpoint ready",
             "webhook_url": webhook_url,
-            "bot_token": BOT_TOKEN[:10] + "..." if len(BOT_TOKEN) > 10 else BOT_TOKEN
+            "telegram_response": str(success),
+            "message": "Webhook установлен успешно!"
         })
 
     except Exception as e:
-        logger.error(f"Error in set_webhook: {e}")
+        logger.error(f"Error setting webhook: {e}", exc_info=True)
         return jsonify({
             "success": False,
-            "error": str(e)
+            "error": str(e),
+            "message": "Ошибка установки вебхука"
         }), 500
 
 
@@ -77,21 +85,31 @@ def set_webhook():
 def webhook(token):
     """Обработчик вебхуков"""
     if token != BOT_TOKEN:
+        logger.warning(f"Invalid token received: {token}")
         return jsonify({"error": "Invalid token"}), 403
 
     try:
         update = request.get_json()
         logger.info(f"Webhook received: {update}")
 
-        # Просто логируем полученное обновление
-        if update:
-            logger.info(f"Update from user: {update.get('message', {}).get('from', {}).get('username', 'unknown')}")
+        # Определяем тип обновления
+        if 'message' in update:
+            user = update['message'].get('from', {})
+            text = update['message'].get('text', '')
+            logger.info(f"Message from {user.get('username', 'unknown')}: {text}")
+
+            # Простейший ответ
+            if text == '/start':
+                # Здесь будет логика ответа
+                logger.info("Start command received")
+
+        elif 'callback_query' in update:
+            logger.info(f"Callback query: {update['callback_query'].get('data', 'unknown')}")
 
         return 'ok'
     except Exception as e:
-        logger.error(f"Webhook error: {e}")
+        logger.error(f"Webhook error: {e}", exc_info=True)
         return 'error', 500
-
 
 if __name__ == '__main__':
     app.run(debug=True)
