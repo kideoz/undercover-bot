@@ -95,7 +95,7 @@ def set_webhook():
 
 @app.route(f'/webhook/{BOT_TOKEN}', methods=['POST'])
 def webhook():
-    """Основной обработчик вебхуков - ПРОСТАЯ РАБОЧАЯ ВЕРСИЯ"""
+    """Основной обработчик вебхуков"""
     try:
         update = request.get_json()
 
@@ -111,7 +111,13 @@ def webhook():
 
             # Обработка команд
             if text.startswith('/'):
-                command = text.split()[0].lower()
+                # Убираем имя бота из команды (если есть)
+                if '@' in text:
+                    command = text.split('@')[0].lower()
+                else:
+                    command = text.split()[0].lower() if ' ' in text else text.lower()
+
+                logger.info(f"Processing command: {command}")
 
                 if command == '/start':
                     response_text = (
@@ -190,6 +196,10 @@ def webhook():
                     response_text = "❌ В этом чате нет активной игры для отмены."
                     send_telegram_message(chat_id, response_text)
 
+                elif command == '/health':  # Добавляем обработку /health
+                    response_text = "✅ Бот работает! Проверить статус можно на https://kideoz.pythonanywhere.com/health"
+                    send_telegram_message(chat_id, response_text)
+
                 else:
                     response_text = "❌ Неизвестная команда. Используйте /help для списка команд."
                     send_telegram_message(chat_id, response_text)
@@ -210,7 +220,5 @@ def webhook():
     except Exception as e:
         logger.error(f"Webhook error: {e}", exc_info=True)
         return 'error', 500
-
-
 if __name__ == '__main__':
     app.run(debug=True)
