@@ -1,14 +1,10 @@
-#!/usr/bin/env python3
-"""
-Webhook-версия бота для PythonAnywhere
-"""
 import os
 import logging
 from flask import Flask, request, jsonify
-from bot.webhook_handler import setup_application
-from dotenv import load_dotenv
-
-load_dotenv()
+from telegram import Bot, Update
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters
+import asyncio
+from threading import Thread
 
 # Настройка логирования
 logging.basicConfig(
@@ -19,18 +15,67 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
-# Получаем токен бота
-BOT_TOKEN = os.getenv('BOT_TOKEN')
-if not BOT_TOKEN:
-    raise ValueError("BOT_TOKEN не установлен в переменных окружения!")
+# Токен бота
+BOT_TOKEN = os.getenv('BOT_TOKEN', 'ВАШ_ТОКЕН_ЗДЕСЬ')
 
-# Настраиваем приложение
-application = setup_application(BOT_TOKEN)
+# Импортируем обработчики
+from bot.handlers import (
+    start_command, new_game_command, help_command, rules_command,
+    status_command, cancel_command, join_game_callback, start_game_callback,
+    start_voting_callback, auto_setup_callback, manual_setup_callback,
+    confirm_start_callback, elimination_callback, confirm_elimination_callback,
+    handle_mrwhite_guess
+)
+
+# Создаем и настраиваем Application
+application = None
+
+
+def setup_application():
+    """Создание и настройка Application"""
+    global application
+
+    if application is not None:
+        return application
+
+    # Создаем Application без Updater для вебхуков
+    application = Application.builder().token(BOT_TOKEN).build()
+
+    # Добавляем обработчики
+    application.add_handler(CommandHandler('start', start_command))
+    application.add_handler(CommandHandler('help', help_command))
+    application.add_handler(CommandHandler('newgame', new_game_command))
+    application.add_handler(CommandHandler('rules', rules_command))
+    application.add_handler(CommandHandler('status', status_command))
+    application.add_handler(CommandHandler('cancel', cancel_command))
+
+    application.add_handler(CallbackQueryHandler(join_game_callback, pattern="^join_game$"))
+    application.add_handler(CallbackQueryHandler(start_game_callback, pattern="^start_game$"))
+    application.add_handler(CallbackQueryHandler(start_voting_callback, pattern="^start_voting$"))
+    application.add_handler(CallbackQueryHandler(auto_setup_callback, pattern="^auto_setup"))
+    application.add_handler(
+        CallbackQueryHandler(manual_setup_callback, pattern="^(increase|decrease|toggle|auto_balance|info)"))
+    application.add_handler(
+        CallbackQueryHandler(manual_setup_callback, pattern='^(back_to|manual_setup|game_settings)'))
+    application.add_handler(CallbackQueryHandler(confirm_start_callback, pattern="^confirm_start$"))
+    application.add_handler(CallbackQueryHandler(elimination_callback, pattern="^(eliminate|skip|end_game)"))
+    application.add_handler(CallbackQueryHandler(confirm_elimination_callback, pattern="^confirm_"))
+
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_mrwhite_guess))
+
+    # Инициализируем
+    application.initialize()
+
+    return application
+
+
+# Создаем Application при запуске
+setup_application()
 
 
 @app.route('/')
 def index():
-    """Главная страница для проверки работы"""
+    """Главная страница"""
     return jsonify({
         "status": "online",
         "service": "Undercover Bot",
@@ -40,23 +85,21 @@ def index():
 
 @app.route(f'/webhook/{BOT_TOKEN}', methods=['POST'])
 def webhook():
-    """Обработчик вебхуков от Telegram"""
+    """Обработчик вебхуков"""
     try:
-        # Получаем обновление от Telegram
         update_data = request.get_json()
 
-        # Проверяем, что данные получены
-        if update_data is None:
-            logger.warning("Получен пустой запрос")
-            return 'ok'
+        # Создаем объект Update из данных
+        update = Update.de_json(update_data, application.bot)
 
-        logger.debug(f"Получено обновление: {update_data}")
+        # Запускаем обработку в отдельном потоке
+        def process_update():
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            loop.run_until_complete(application.process_update(update))
+            loop.close()
 
-        # Создаем объект Update из полученных данных
-        update = type('Update', (), {'to_dict': lambda: update_data})()
-
-        # В фоновом режиме обрабатываем обновление
-        application.update_queue.put_nowait(update)
+        Thread(target=process_update).start()
 
         return 'ok'
     except Exception as e:
@@ -66,18 +109,15 @@ def webhook():
 
 @app.route('/set_webhook', methods=['GET'])
 def set_webhook():
-    """Установка вебхука (вызвать один раз после деплоя)"""
+    """Установка вебхука"""
     try:
-        from telegram import Bot
+        bot = Bot(token=BOT_TOKEN)
 
-        # Получаем домен PythonAnywhere
+        # Получаем домен
         domain = request.host_url.rstrip('/')
-
-        # Формируем URL вебхука
         webhook_url = f"{domain}/webhook/{BOT_TOKEN}"
 
         # Устанавливаем вебхук
-        bot = Bot(token=BOT_TOKEN)
         result = bot.set_webhook(webhook_url)
 
         return jsonify({
@@ -94,10 +134,9 @@ def set_webhook():
 
 @app.route('/health', methods=['GET'])
 def health_check():
-    """Проверка здоровья приложения"""
+    """Проверка здоровья"""
     return jsonify({"status": "healthy"})
 
 
 if __name__ == '__main__':
-    # Локальный запуск для тестирования
-    app.run(debug=True, port=5000)
+    app.run(debug=True)
