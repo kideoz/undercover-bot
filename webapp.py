@@ -1,10 +1,10 @@
 import os
 import logging
-from flask import Flask, request, jsonify
-from telegram import Bot, Update
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters
 import asyncio
-from threading import Thread
+import threading
+from flask import Flask, request, jsonify
+from telegram import Update
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters
 
 # Настройка логирования
 logging.basicConfig(
@@ -27,18 +27,23 @@ from bot.handlers import (
     handle_mrwhite_guess
 )
 
-# Создаем и настраиваем Application
+# Глобальная переменная для Application
 application = None
+loop = None
 
 
-def setup_application():
-    """Создание и настройка Application"""
-    global application
+def init_application():
+    """Инициализация Application в отдельном потоке с event loop"""
+    global application, loop
 
     if application is not None:
         return application
 
-    # Создаем Application без Updater для вебхуков
+    # Создаем новый event loop для этого потока
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
+    # Создаем Application
     application = Application.builder().token(BOT_TOKEN).build()
 
     # Добавляем обработчики
@@ -63,14 +68,22 @@ def setup_application():
 
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_mrwhite_guess))
 
-    # Инициализируем
-    application.initialize()
+    # Запускаем инициализацию
+    loop.run_until_complete(application.initialize())
 
     return application
 
 
-# Создаем Application при запуске
-setup_application()
+# Запускаем инициализацию в отдельном потоке
+def start_init_thread():
+    """Запуск инициализации в фоновом потоке"""
+    thread = threading.Thread(target=init_application, daemon=True)
+    thread.start()
+    return thread
+
+
+# Запускаем инициализацию при старте
+init_thread = start_init_thread()
 
 
 @app.route('/')
@@ -87,19 +100,24 @@ def index():
 def webhook():
     """Обработчик вебхуков"""
     try:
+        if application is None:
+            logger.warning("Application еще не инициализирована")
+            return 'ok'
+
         update_data = request.get_json()
 
         # Создаем объект Update из данных
         update = Update.de_json(update_data, application.bot)
 
-        # Запускаем обработку в отдельном потоке
+        # Обрабатываем обновление в отдельном потоке
         def process_update():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(application.process_update(update))
-            loop.close()
+            try:
+                loop.run_until_complete(application.process_update(update))
+            except Exception as e:
+                logger.error(f"Ошибка обработки обновления: {e}")
 
-        Thread(target=process_update).start()
+        thread = threading.Thread(target=process_update, daemon=True)
+        thread.start()
 
         return 'ok'
     except Exception as e:
@@ -109,16 +127,27 @@ def webhook():
 
 @app.route('/set_webhook', methods=['GET'])
 def set_webhook():
-    """Установка вебхука"""
+    """Установка вебхука (синхронная версия)"""
     try:
+        from telegram import Bot
+        import asyncio
+
+        # Создаем нового бота для синхронного вызова
         bot = Bot(token=BOT_TOKEN)
 
         # Получаем домен
         domain = request.host_url.rstrip('/')
         webhook_url = f"{domain}/webhook/{BOT_TOKEN}"
 
-        # Устанавливаем вебхук
-        result = bot.set_webhook(webhook_url)
+        # Синхронная установка вебхука
+        async def set_webhook_async():
+            return await bot.set_webhook(webhook_url)
+
+        # Запускаем в отдельном event loop
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        result = loop.run_until_complete(set_webhook_async())
+        loop.close()
 
         return jsonify({
             "success": True,
@@ -126,6 +155,7 @@ def set_webhook():
             "result": str(result)
         })
     except Exception as e:
+        logger.error(f"Ошибка установки вебхука: {e}")
         return jsonify({
             "success": False,
             "error": str(e)
@@ -135,6 +165,8 @@ def set_webhook():
 @app.route('/health', methods=['GET'])
 def health_check():
     """Проверка здоровья"""
+    if application is None:
+        return jsonify({"status": "initializing"})
     return jsonify({"status": "healthy"})
 
 
